@@ -1,0 +1,15 @@
+# 凭据与配置（真实配置在 ~/.config/ctrip-train-grab/，仓库外；此为双保险）
+config.json
+config.json.bak*
+*.bak*
+
+# 分发包
+*.zip
+
+# Python 运行产物
+__pycache__/
+*.pyc
+*.log
+
+# 本地调试
+*.png
