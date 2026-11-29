@@ -1,0 +1,14 @@
+{
+  "route": {
+    "from": "始发站",
+    "to": "终点站"
+  },
+  "seat": "二等座",
+  "passenger": "姓名",
+  "expect_amount": null,
+  "alipay_account": "电话",
+  "alipay_password": "在这里填支付密码",
+  "alipay_pay_pwd": "6位数字支付密码；与登录密码相同时可留空",
+  "ctrip_12306_user": "12306账号",
+  "ctrip_12306_password": "在这里填12306密码"
+}
