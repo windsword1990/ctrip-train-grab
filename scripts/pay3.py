@@ -103,6 +103,63 @@ def wait_and_click_topay(ses: Session, timeout_s: int = 15) -> bool:
     return False
 
 
+def is_risk_verify(ses: Session) -> bool:
+    """检测支付宝风控扫码核身：securitycore iframe 里出现
+    「扫码验证身份 / 发送验证通知」等文本，需真人手机支付宝 App 扫码。"""
+    js = r'''(function(){
+      var fs=[].slice.call(document.querySelectorAll('iframe'));
+      for(var i=0;i<fs.length;i++){
+        try{
+          var d=fs[i].contentDocument; if(!d||!d.body) continue;
+          var t=d.body.innerText||'';
+          if(/扫码验证|发送验证通知|打开支付宝App|扫码.*身份|请于.*前完成验证/.test(t)) return 1;
+        }catch(e){}
+      }
+      var top=document.body.innerText||'';
+      if(/扫码验证身份|发送验证通知/.test(top)) return 1;
+      return 0;
+    })()'''
+    try:
+        return str(ses.eval_solid(js) or "0").strip() != "0"
+    except BskError:
+        return False
+
+
+def is_bankcard_confirm(ses: Session) -> bool:
+    """L2 是否为「银行卡快捷支付确认页」（小额免密：无密码框，选中的银行卡 + 支付金额）。
+    2026-12-19 实测：部分订单 L1 提交后不再要密码，直接进此页，
+    页面有 channel-input radio（已选中）+ 「支付XX元」金额区，点金额区即扣款。"""
+    try:
+        js = ("(function(){"
+              "var hasRadio=!!document.querySelector('input.channel-input');"
+              "var t=document.body.innerText||'';"
+              "var hasAmt=/支付[\\d.]+元/.test(t);"
+              "var hasPwd=!!document.querySelector('input[name=payPasswd_rsainput]');"
+              "return (hasRadio&&hasAmt&&!hasPwd)?1:0;})()")
+        return str(ses.eval_solid(js) or "0").strip() != "0"
+    except BskError:
+        return False
+
+
+def click_bankcard_pay(ses: Session) -> bool:
+    """真实点击银行卡确认页的「支付XX元」金额区（class 含 amount___）。"""
+    for sel in ("[class*=amount___]", "[class*=amount]"):
+        try:
+            ses.sync()
+            rc, out, err = run("click", sel, "--session", ses.id,
+                               "--context", ses._ctx, timeout=30)
+            if rc == 0:
+                log(f"银行卡确认页：真实点击「支付金额」({sel}) OK")
+                return True
+            log(f"银行卡金额点击 {sel} rc={rc} {(err or out or '')[:60]}")
+        except BskError as e:
+            log(f"银行卡金额点击 {sel} 报 {e.code}")
+    # 兜底：文本 React 直调
+    if react_click(ses, ("支付25.00元", "确认付款", "立即支付")):
+        return True
+    return False
+
+
 def select_alipay_and_topay(ses: Session, rounds: int = 4) -> bool:
     """真实点击支付宝→等 topay_btn→真实点击去支付，带补点重试。
     2026-12-19 实测：单次真实点 .name 有时返回 OK 但没触发子流程
@@ -325,6 +382,9 @@ def pay_order(ses: Session, orderid: str, acc: str, pwd: str) -> str:
         if "校验码" in page_text(ses):
             break
         time.sleep(2.5)
+        # 2026-12-19：L2 可能是「银行卡确认页」——密码框在 securitycore
+        # 安全核身 iframe 内（a11y 里是 'Pay password rsainput'），
+        # find_box("rsainput") 能搜到它；fill 密码 + 点确定后可能触发风控扫码核身。
         pref = find_box(ses, "rsainput")
         if not pref:
             log("L2 未找到密码框")
@@ -334,6 +394,13 @@ def pay_order(ses: Session, orderid: str, acc: str, pwd: str) -> str:
         state = submit_layer(ses, "L2")
         if state == "badpwd":
             return "badpwd"
+
+    # 2026-12-19 新增：支付宝风控扫码核身（在 securitycore iframe 里），
+    # 文本如「二维码发送验证通知 / 打开支付宝App扫码验证身份 / 请于X时前完成验证」。
+    # 这是平台侧身份验证，自动化无法绕过，必须真人手机扫码。
+    if is_risk_verify(ses):
+        log("支付宝风控扫码核身：需真人用手机支付宝 App 扫码验证")
+        return "sms"
 
     # ---- 短信校验层（只能人工） ----
     txt = page_text(ses)
