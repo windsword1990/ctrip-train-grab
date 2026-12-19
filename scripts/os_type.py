@@ -10,7 +10,7 @@
 
 用法：
   python os_type.py focus "窗口标题子串"      # 切前台并回报是否成功
-  python os_type.py type [REDACTED] --title "支付宝" [--interval 0.15]
+  python os_type.py type <6位支付密码> --title "支付宝" [--interval 0.15]
 """
 from __future__ import annotations
 

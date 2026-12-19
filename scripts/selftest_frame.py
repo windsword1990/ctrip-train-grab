@@ -32,7 +32,7 @@ from bsk_driver import BskError, Session, preflight  # noqa: E402
 
 PORT_OUTER, PORT_INNER = 8001, 8002
 NEEDLE = f"127.0.0.1:{PORT_INNER}"
-DIGITS = "[REDACTED]"
+DIGITS = "123456"  # 纯测试值，非真实密码（自测用本地 iframe）
 
 OUTER = f"""<!doctype html><html><head><meta charset="utf-8"><title>outer</title>
 <style>body{{margin:0;font-family:sans-serif;background:#fff}}h2{{margin:16px}}

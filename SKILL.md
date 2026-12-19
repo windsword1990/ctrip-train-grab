@@ -56,7 +56,7 @@ python $S --train G7209 --date 2026-12-15 --dry-run
 
 # 全参数覆盖
 python $S --train G7213 --date 2026-12-16 \
-  --from 昆山南 --to 上海 --seat 二等座 --passenger 冯建
+  --from 昆山南 --to 上海 --seat 二等座 --passenger <乘客姓名>
 ```
 
 不想敲长路径就用启动器（等价，参数原样透传）：

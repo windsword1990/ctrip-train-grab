@@ -685,7 +685,7 @@ def phase_pick_train(ses: Session, args) -> None:
 
 
 def _passenger_selected(ses: Session, name: str) -> bool:
-    """订单页已选乘客会渲染成「冯建 身份证 3203****65X」这样的列表项。
+    """订单页已选乘客会渲染成「<乘客姓名> 身份证 3203****65X」这样的列表项。
 
     不能只按姓名做子串判断：页面其它位置也可能出现姓名（常用乘客、提示文案）。
     """

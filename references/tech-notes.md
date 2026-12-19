@@ -48,7 +48,7 @@
   v1.0.3 起用 `Session.adopt_tab("alipay.com", "cashier", "pay.ctrip.com")`：每轮 `tab list --scope all --json` 扫描，命中就 `tab select <tab_id>` 并重新 `sync()` 取 context。
 - ⚠️ **已知未解决**：点完 `支付宝` 后，约有一半概率**既点不到 `去支付`、也等不到收银台**——当前标签的 `订单金额/支付宝` 文本全部消失，`_wait_pay_surface` 60s 后超时。
   已试过：文本定位 `支付宝`、`wait_button`、标签页跟随、`tab select` 切新标签，均未覆盖。推测收银台走的是浏览器弹窗（window.open）而非 tab，扩展的 tab 列表看不到。
-  **当前处置**：超时后不要重试第三次（订单时限在流逝），直接把订单详情页 URL 给人，让他点「立即支付 → 支付宝 → 去支付」，密码 `[REDACTED]`，短信人工填。手点成功率 100%。
+  **当前处置**：超时后不要重试第三次（订单时限在流逝），直接把订单详情页 URL 给人，让他点「立即支付 → 支付宝 → 去支付」，密码从 config 读取，短信人工填。手点成功率 100%。
 - 金额取值锚定「订单金额」再兜底裸 `¥`（原实现取页面第一个 ¥，容易读到别的数字）。
 - 「剩余时间」正则必须收窄：`[\d:]+` 会匹配到冒号本身，打印出 `剩余 :`。用 `(\d{1,2}:\d{2}(?::\d{2})?)`。
 
@@ -86,7 +86,7 @@
 |---|---|---|
 | 读 iframe 元素 `src` / `getBoundingClientRect()` | ✅ | iframe 元素属父文档，属性与几何都读得到 |
 | 父页面 `document.activeElement` 指向 iframe | ✅ | 焦点进子 frame 时，父页面看到的是 iframe 元素本身 |
-| CDP 键盘事件送达 iframe 内输入框 | ✅ | 逐位输入，日志 `8 → 89 → 891 → 8911 → 89111 → [REDACTED]` |
+| CDP 键盘事件送达 iframe 内输入框 | ✅ | 逐位输入，日志逐位递增（真实密码已从日志脱敏） |
 | `evaluate` / `querySelector` 读 iframe 内节点 | ❌ | 恒 `null` |
 | `click --image-x/--image-y` 按坐标点 | ❌ | 必须配 `--capture`，而 `--capture` 只服务 canvas |
 | `click` 直接点 iframe 元素 | ❌ | `pointer target is covered or unavailable` |
@@ -236,7 +236,7 @@
 - 已验证：`resume_pay.py` 能正确区分「待支付」与「已支付待绑定」，不再被「支付成功后为您抢票」文案骗。
 - 已验证：支付宝收银台账户名 + 登录密码全自动（`switch-tip-btn` → `logonId` → `payPasswd_rsainput` → `J_newBtn`）。
 - **已解决（v1.4.0）**：6 位支付密码改为「Tab 聚焦 iframe + 逐位按键」自动输入。跨域复现环境
-  `_xorigin_test`（:8001 外层 / :8002 内层，端口不同即不同源）三次跑通，日志逐位递增到 `[REDACTED]`；
+  `_xorigin_test`（:8001 外层 / :8002 内层，端口不同即不同源）三次跑通，日志逐位递增到 6 位；
   技能代码 `Session.focus_frame + type_digits` 端到端同样跑通。
 - 参考事实：票价随日期浮动（周末 ¥28 / 平日 ¥27），所以金额不能写死，也不该做金额校验。
 - 待实测：真实支付宝收银台上 `focus_frame("securitycore.alipay.com")` 的 Tab 次数未知（测试页是 1 次），
@@ -360,7 +360,7 @@
 **解法：`fill --ref` 走 insertText，不产生按键事件流，不触发归因判定。**
 
 ```
-bsk fill --session <sid> --context <ctx> --ref @e1 --value [REDACTED] --json
+bsk fill --session <sid> --context <ctx> --ref @e1 --value <从config读取的6位密码> --json
 → {"used_ref": "e1", "value_length": 6}
 ```
 
@@ -401,7 +401,7 @@ bsk 只用来**聚焦输入框**（`click --ref`）和**回读状态**（observe
 
 ```bash
 python os_type.py focus "支付宝 - 网上支付"        # 切前台并验证
-python os_type.py type [REDACTED] --title "支付宝 - 网上支付" --interval 0.2
+python os_type.py type <从config读取的6位密码> --title "支付宝 - 网上支付" --interval 0.2
 ```
 
 关键坑：
