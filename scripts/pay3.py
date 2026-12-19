@@ -70,6 +70,62 @@ HOOK_OPEN = ("(function(){ if(window.__openHooked) return 1; "
              "window.__openHooked = 1; return 1; })()")
 
 
+def real_click(ses: Session, selector: str, what: str) -> bool:
+    """真实 CDP 鼠标点击（--selector），走真实用户手势。
+    2026-12-19 实测：支付宝选项必须真实点击才会触发子流程，
+    React 直调会被 onClick 开头的 `if(!t)` 短路，导致「去支付」按钮不渲染。"""
+    try:
+        ses.sync()
+        rc, out, err = run("click", selector, "--session", ses.id,
+                           "--context", ses._ctx, timeout=30)
+        if rc == 0:
+            log(f"真实点击「{what}」OK")
+            return True
+        log(f"真实点击「{what}」rc={rc} {(err or out or '')[:70]}")
+    except BskError as e:
+        log(f"真实点击「{what}」报 {e.code}")
+    return False
+
+
+def wait_and_click_topay(ses: Session, timeout_s: int = 15) -> bool:
+    """等 topay_btn 渲染并真实点击。返回是否点到。
+    「去支付」按钮 class 形如 `sc-x deAKZN topay_btn`，用 [class*=topay_btn] 定位。"""
+    for _ in range(timeout_s):
+        try:
+            ses.sync()
+            n = str(ses.eval_solid("document.querySelectorAll('[class*=topay_btn]').length") or "0")
+            if n.strip() != "0":
+                if real_click(ses, "[class*=topay_btn]", "去支付(topay_btn)"):
+                    return True
+        except BskError:
+            pass
+        time.sleep(1)
+    return False
+
+
+def select_alipay_and_topay(ses: Session, rounds: int = 4) -> bool:
+    """真实点击支付宝→等 topay_btn→真实点击去支付，带补点重试。
+    2026-12-19 实测：单次真实点 .name 有时返回 OK 但没触发子流程
+    （按钮延迟渲染或点击落在非响应区），需轮换 selector 补点。"""
+    for rnd in range(rounds):
+        sel = ".thirdpay_item .name" if rnd % 2 == 0 else ".thirdpay_item"
+        real_click(ses, sel, f"支付宝(第{rnd+1}轮)")
+        for _ in range(6):
+            time.sleep(1)
+            try:
+                ses.sync()
+                n = str(ses.eval_solid(
+                    "document.querySelectorAll('[class*=topay_btn]').length") or "0").strip()
+                if n != "0":
+                    if real_click(ses, "[class*=topay_btn]", "去支付(topay_btn)"):
+                        return True
+            except BskError:
+                pass
+        if react_click(ses, ("去支付", "确认支付", "下一步")):
+            return True
+    return False
+
+
 def react_click(ses: Session, labels: tuple) -> str:
     """按可见文本 React 直调点击，返回命中的文案（空串=未命中）。"""
     for lb in labels:
@@ -207,24 +263,23 @@ def pay_order(ses: Session, orderid: str, acc: str, pwd: str) -> str:
         return "unknown"
     log(f"支付页：{pay_url[:70]}")
     time.sleep(2)
+    # 0.6.0 下 tab create 后活动标签可能仍是 about:blank，须显式激活支付页
+    # 否则后续点「支付宝」「去支付」全落在错误标签上（2026-12-18 实测连卡 4 次）
+    try:
+        f = pay2.focus_own_tab(ses, "payment", 15)
+        log(f"支付页焦点：{f}")
+    except Exception:
+        pass
 
     if "支付宝" not in page_text(ses):
         try:
             ses.wait_text("支付宝", timeout=15)
         except BskError:
             log("支付方式列表未渲染出「支付宝」")
-    if not (react_click(ses, ("支付宝",)) or pay2.click_text_js(ses, ("支付宝",))):
-        log("点不到「支付宝」")
-        return "unknown"
-
-    # 「去支付」是二次确认弹层，渲染需要 2~4s
-    for _ in range(12):
-        time.sleep(1)
-        if "去支付" in page_text(ses):
-            break
+    # 2026-12-19 根因修复：支付宝选项必须真实 CDP 点击才会触发子流程，
+    # React 直调会被 onClick 开头的 `if(!t)` 短路，「去支付」永不渲染。
     before = {str(t.get("url") or "") for t in ses.tabs()}
-    if not (react_click(ses, ("去支付", "确认支付", "下一步"))
-            or pay2.click_text_js(ses, ("去支付", "确认支付", "下一步"))):
+    if not select_alipay_and_topay(ses, rounds=4):
         log("点不到「去支付」")
         return "unknown"
 

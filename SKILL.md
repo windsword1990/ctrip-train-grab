@@ -6,7 +6,7 @@ description: "携程火车票「单程抢票」全流程自动化。给定车次
 description_zh: "携程火车票单程抢票自动化：输入车次+日期（可选出发/到达、座席、乘客），自动跑完预订页选乘客→普通抢票下单→支付宝两层收银台支付→绑定12306→开启抢票（待开售）。默认即真实下单（只核对请加 --dry-run）；支付宝短信校验需真人在手机端确认后自动续跑。"
 description_en: "One-command Ctrip one-way train ticket grabbing: given a train number and departure date (optionally from/to station, seat class, passenger), it drives the user's real logged-in Edge/Chrome through search, train/seat selection, passenger selection, order creation, Alipay payment and 12306 account binding until the grab order shows as pending. Dry-run by default; --confirm performs the real purchase with an amount guard. SMS verification and risk-control sliders stay human-in-the-loop."
 category: automation
-version: 1.7.0
+version: 1.8.0
 author: WorkBuddy
 agent_created: true
 visibility: private
@@ -90,6 +90,15 @@ grab.py 对月差 ≥2 的日期自动走 `?dDate=YYYY-MM-DD` URL 直达（翻�
 支付失败重试时**不要**重复跑 grab.py（会重复下单），直接重跑 pay3.py（它会
 点「继续支付」生成新交易）。注意每单支付窗口只有 **30 分钟**，过期交易关闭只能重新下单。
 
+## v1.8.0 关键结论（2026-12-19，支付链路根因修复）
+
+- **支付宝选项必须真实 CDP 点击**：`run("click", ".thirdpay_item .name", --session, --context)`。
+  曾因改用 `react_click("支付宝")` 导致「去支付」按钮连续 3 天不渲染（误判为携程 SDK bug），
+  实为支付宝 onClick 的 `if(!t)` 短路。真实点击触发子流程后 `topay_btn` 正常出现。
+- pay3.py 新增 `select_alipay_and_topay()`：4 轮轮换 selector（`.thirdpay_item .name` / `.thirdpay_item`）
+  真实点击 + 等 `[class*=topay_btn]` 真实点击，覆盖单次点击偶发不触发。
+- 2026-12-19 晚一次通过 T7209 五笔（01-26/27/28/29/31）全链路支付 + 抢票开启。
+
 ## v1.7.0 关键结论（2026-11-15，G7058 2027-01-08 全链路实证）
 
 以下坑位是当前页面版本的真实行为，改代码前先看：
@@ -97,6 +106,7 @@ grab.py 对月差 ≥2 的日期自动走 `?dDate=YYYY-MM-DD` URL 直达（翻�
 | 环节 | 现象 | 对策 |
 |---|---|---|
 | 携程所有 React 按钮 | CDP click / `el.click()` 都返回成功但页面无反应（站点自身 JS 报错 `selectCountryCode ... jQuery`） | 从 `__reactProps$xxx.onClick` 读函数直接调用（pay3/bind_12306 的 `react_click`） |
+| **payment8 支付宝选项（关键！2026-12-19）** | 用 `react_click("支付宝")` 点选项后「去支付」按钮**永不渲染**（`window.open` 调用数=0，DOM 无任何 topay 节点）。根因：支付宝 onClick 开头 `if(!t)`，默认已选中时 `t` 为真直接短路，不触发选支付方式子流程 | **必须真实 CDP 点击**：`run("click", ".thirdpay_item .name", --session, --context)`（真实用户手势）。约 1s 后按钮 `sc-x deAKZN topay_btn` 出现，再真实点击 `[class*=topay_btn]` 才进收银台。pay3 的 `select_alipay_and_topay()` 已实现 4 轮轮换 selector 补点（单次点击有时不触发） |
 | 提交栏 / 绑定卡片不显示 | 预订页 `.online-btn`、orderBreak 绑定卡片都带 `h5hide`，视口 <1000px 时 `display:none` | `bsk emulate --width 1600 --height 1000`（需 `--context` + `--observation`），必要时再重载一次 |
 | payment8 支付页 | `tripsignature` 一次性；站点 `window.open` 开的新标签属 user scope，agent 借不到，重载必报「网络异常」 | 点「立即支付」前覆写 `window.open = u => location.href = u`，让支付页留在会话自己的标签 |
 | auth.htm 收银台 | URL 同样一次性，重载报「收银台订单不存在或已经过期」 | 拿到收银台当轮跑完，不重载；新鲜收银台才有效 |
